@@ -1,8 +1,8 @@
 {
   "name": "codex-phone-relay",
   "displayName": "Codex Phone Relay",
-  "description": "Follow and steer Codex on an always-on Linux PC from your phone over Wi-Fi or a home VPN.",
-  "version": "0.4.0",
+  "description": "Use Codex in VS Code from your phone over Wi-Fi or a home VPN. Linux x64 build and open source porting guide.",
+  "version": "0.4.1",
   "publisher": "filer2021",
   "license": "MIT",
   "repository": { "type": "git", "url": "https://github.com/Filer2021/codex-phone-relay.git" },

@@ -4,6 +4,8 @@ Leave VS Code and Codex running on your Linux PC and pick up the conversation fr
 
 The phone connects directly to your PC. Use your home Wi-Fi nearby, or connect to a VPN that can reach your home network when you are away. The relay is self-hosted and uses your existing Codex sign-in.
 
+Codex Phone Relay is designed for people who primarily use the **Codex extension in Visual Studio Code**, especially on Linux. OpenAI's built-in mobile Remote setup starts in the **ChatGPT desktop app** on Windows or macOS. [OpenAI's Remote setup guide](https://learn.chatgpt.com/docs/remote-connections#before-you-set-up-mobile-access)
+
 ## What you can do
 
 - Follow existing chats and see when Codex is working, waiting for an answer, or waiting for approval.
@@ -21,6 +23,31 @@ The phone connects directly to your PC. Use your home Wi-Fi nearby, or connect t
 4. Run **Codex Phone Relay: Pair Phone**. Open the displayed address on your phone and enter the pairing code. You can also copy the pairing link from the same menu. Keep the VS Code window open while you use the phone.
 
 For example, the phone page might be `http://192.168.1.50:43821`. Use the address shown by **Pair Phone** for your PC. Away from home, connect your VPN and open the same address. WireGuard and other VPNs work when they route the phone to the PC's private IPv4 address and your firewall allows the connection. The relay binds to the selected address. Keep its port off the public internet.
+
+## Port to another system
+
+The ready-to-install release targets **Linux x64**. The source is open under the MIT license, so if you use Codex in VS Code on Windows, macOS, or another Linux architecture, you can ask Codex on that computer to adapt the relay to your setup.
+
+Copy this prompt and give it to Codex in VS Code on the computer you want to use as the host. [Open the prompt with GitHub's copy button](https://github.com/Filer2021/codex-phone-relay#port-to-another-system).
+
+```text
+Port Codex Phone Relay to this computer, then build and install a local
+VSIX for my desktop VS Code.
+
+Source: https://github.com/Filer2021/codex-phone-relay
+
+Detect my host OS and CPU architecture, and check where my installed
+Codex extension runs its app server. Work in a separate clone or branch.
+Adapt the launcher, local interprocess connection, and file permissions
+for this host. Keep browser pairing, the loopback default, and Codex's
+normal approval rules. Publish only if I explicitly ask for it.
+
+Build and install the matching VSIX locally. Verify browser pairing and
+a message in a test chat. Tell me what worked, what needs manual testing,
+and how to connect my phone over my private Wi-Fi or VPN.
+```
+
+A local port depends on how the Codex extension runs on your host. Ask Codex to verify compatibility before relying on the port away from home.
 
 ## Chat behavior
 
