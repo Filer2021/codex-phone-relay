@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#181818">
+  <title>Codex Phone Relay</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <header class="mast">
+    <strong>Codex</strong>
+    <div id="connection" class="connection" role="status" data-state="connecting">Connecting</div>
+  </header>
+  <main id="pair-screen" class="pair-screen" hidden>
+    <form id="pair-form" class="pair-card">
+      <h1>Pair this phone</h1>
+      <p>In VS Code, run <strong>Codex Phone Relay: Pair Phone</strong> to see your pairing code.</p>
+      <label for="pair-code">Pairing code</label>
+      <input id="pair-code" name="code" type="text" spellcheck="false" autocapitalize="characters" autocomplete="off" maxlength="24" required>
+      <button type="submit" class="primary">Pair phone</button>
+      <p id="pair-error" class="error" role="alert" hidden></p>
+    </form>
+  </main>
+  <main id="workspace" class="workspace" data-view="list" hidden>
+    <aside id="sidebar" class="sidebar" aria-label="Chats">
+      <div class="sidebar-top">
+        <h1>Chats</h1>
+        <button id="new-chat" type="button">New chat</button>
+        <button id="logout" class="subtle" type="button">Sign out</button>
+      </div>
+      <label class="sr-only" for="search">Search chats by title</label>
+      <input id="search" type="search" placeholder="Search chat titles" autocomplete="off">
+      <div id="chats" class="chat-list"></div>
+      <button id="more-chats" class="subtle load" type="button" hidden>More chats</button>
+      <p id="list-error" class="error" role="status" hidden></p>
+    </aside>
+    <section id="conversation" class="conversation" aria-label="Conversation">
+      <header class="chat-heading">
+        <button id="back" type="button" class="subtle back">‹ Chats</button>
+        <div>
+          <h2 id="chat-title">Open a chat</h2>
+          <p id="chat-path" hidden></p>
+        </div>
+        <span id="turn-status" class="turn-status" hidden></span>
+      </header>
+      <div id="timeline" class="timeline" tabindex="0">
+        <div id="messages" class="messages"></div>
+      </div>
+      <div id="bottom" class="bottom" hidden>
+        <div id="prompts"></div>
+        <form id="compose" class="compose">
+          <div class="compose-error error" id="action-error" role="alert" hidden></div>
+          <div id="workspace-picker" class="picker" hidden>
+            <label for="project">Folder</label>
+            <select id="project"></select>
+          </div>
+          <div class="model-pickers">
+            <div class="picker">
+              <label for="model">Model</label>
+              <select id="model"></select>
+            </div>
+            <div class="picker">
+              <label for="effort">Reasoning effort</label>
+              <select id="effort"></select>
+            </div>
+          </div>
+          <div id="access-picker" class="picker">
+            <label for="access">Access</label>
+            <select id="access"></select>
+          </div>
+          <p id="access-status" class="model-status" role="status" hidden></p>
+          <p id="model-status" class="model-status" role="status" hidden></p>
+          <input id="file-input" type="file" multiple hidden>
+          <ul id="pending-files" aria-label="Attached files" hidden></ul>
+          <label class="sr-only" for="draft">Message</label>
+          <textarea id="draft" rows="2" placeholder="Message Codex" maxlength="30000"></textarea>
+          <button id="attach" type="button" class="subtle">Attach</button>
+          <button type="submit" class="primary" id="send">Send</button>
+        </form>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

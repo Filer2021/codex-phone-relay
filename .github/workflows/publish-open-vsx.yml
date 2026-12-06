@@ -1,0 +1,53 @@
+name: Publish to Open VSX
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version of the GitHub release to publish, without the leading v
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency: open-vsx
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+
+      - name: Download the released VSIX
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Enter a version such as 0.4.0."
+            exit 1
+          fi
+          gh release download "v$VERSION" --repo "$GITHUB_REPOSITORY" \
+            --pattern "codex-phone-relay-linux-x64-$VERSION.vsix"
+
+      - name: Publish the released VSIX
+        env:
+          OVSX_PAT: ${{ secrets.OVSX_PAT }}
+        run: |
+          if [[ -z "$OVSX_PAT" ]]; then
+            echo "Set the OVSX_PAT repository Actions secret to an Open VSX publishing token."
+            exit 1
+          fi
+          status=$(curl -sS --max-time 15 -o /dev/null -w '%{http_code}' https://open-vsx.org/api/filer2021)
+          case "$status" in
+            200) ;;
+            404) npx --yes ovsx@1.4.0 create-namespace filer2021 ;;
+            *) echo "Could not check the Open VSX namespace (HTTP $status)."; exit 1 ;;
+          esac
+          npx --yes ovsx@1.4.0 publish "codex-phone-relay-linux-x64-$VERSION.vsix"

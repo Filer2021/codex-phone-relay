@@ -1,0 +1,186 @@
+#!/usr/bin/env node
+
+const fs = require('node:fs');
+const path = require('node:path');
+const net = require('node:net');
+const { randomUUID } = require('node:crypto');
+const { spawn } = require('node:child_process');
+const { socketPath, LineTap, parse, send, promptKey, promptMethods, effectiveAccess } = require('../src/wire');
+
+const args = process.argv.slice(2);
+const settings = JSON.parse(fs.readFileSync(path.join(path.dirname(process.argv[1]), 'launcher.json'), 'utf8'));
+const child = spawn(settings.nativeCli, args, { stdio: ['pipe', 'pipe', 'inherit'] });
+let stopRelay;
+
+child.on('error', error => {
+  process.stderr.write('Codex Phone Relay could not launch Codex: ' + error.message + '\n');
+  process.exit(1);
+});
+child.on('close', (code, signal) => {
+  stopRelay?.();
+  process.stdin.pause();
+  process.exitCode = code ?? (signal ? 1 : 0);
+});
+child.stdin.on('error', () => {});
+for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(signal, () => child.kill(signal));
+
+// The configured launcher can also be used by the IDE for CLI probes.
+if (!args.includes('app-server') || args.includes('--print-startup-config')) {
+  process.stdin.pipe(child.stdin);
+  child.stdout.pipe(process.stdout);
+} else {
+  relay();
+}
+
+function relay() {
+  const backendId = randomUUID();
+  const idPrefix = 'phone-' + backendId + '-';
+  const prompts = new Map();
+  const turnStates = new Map();
+  const pendingAccess = new Set();
+  let initialized = false;
+  let initializeId;
+  let preferred = null;
+  let socket;
+  let ready = false;
+  let stopping = false;
+  stopRelay = () => {
+    stopping = true;
+    socket?.destroy();
+  };
+
+  function broadcast(data) {
+    if (ready) send(socket, data);
+  }
+
+  function updateThread(threadId, values) {
+    const state = turnStates.get(threadId) ?? { threadId };
+    Object.assign(state, values);
+    turnStates.set(threadId, state);
+    if (turnStates.size > 500) turnStates.delete(turnStates.keys().next().value);
+    return state;
+  }
+
+  function watchAccess(message) {
+    if (message.id === undefined || (message.method !== 'thread/start' && message.method !== 'thread/resume')) return;
+    pendingAccess.add(message.id);
+    if (pendingAccess.size > 200) pendingAccess.delete(pendingAccess.values().next().value);
+  }
+
+  function connect() {
+    if (stopping) return;
+    // Keep the real IDE transport running even when the companion is stopped.
+    try {
+      socket = net.createConnection({ path: socketPath(process.ppid) });
+    } catch {
+      setTimeout(connect, 2000).unref();
+      return;
+    }
+    socket.on('error', () => {});
+    socket.on('close', () => {
+      ready = false;
+      setTimeout(connect, 1500).unref();
+    });
+    socket.on('connect', () => {
+      ready = true;
+      send(socket, { kind: 'hello', backendId, idPrefix, initialized, preferred,
+        prompts: [...prompts.values()], states: [...turnStates.values()] });
+    });
+    socket.pipe(new LineTap(line => {
+      const frame = parse(line);
+      const message = frame?.message;
+      if (!initialized || !message) return;
+      if (frame.kind === 'rpc' && typeof message.id === 'string' && message.id.startsWith(idPrefix)) {
+        watchAccess(message);
+        child.stdin.write(JSON.stringify(message) + '\n');
+      }
+      if (frame.kind === 'answer') {
+        // A response from the desktop wins if it reached this transport first.
+        const pending = prompts.delete(promptKey(message.id));
+        if (pending) {
+          child.stdin.write(JSON.stringify(message) + '\n');
+          broadcast({ kind: 'answered', id: message.id });
+        }
+        broadcast({ kind: 'answerResult', id: frame.key, pending });
+      }
+    }, false));
+  }
+
+  process.stdin.pipe(new LineTap(line => {
+    const message = parse(line);
+    if (!message) return;
+    watchAccess(message);
+    if (message.method === 'initialize') initializeId = message.id;
+    if (message.method === 'initialized' && !initialized) {
+      initialized = true;
+      broadcast({ kind: 'initialized' });
+    }
+    if (message.method === 'thread/read' || message.method === 'thread/resume' || message.method === 'thread/start' || message.method === 'turn/start') {
+      preferred = message.params?.threadId ?? preferred;
+      broadcast({ kind: 'desktopRequest', threadId: preferred });
+    }
+    if (!message.method && prompts.delete(promptKey(message.id))) {
+      broadcast({ kind: 'answered', id: message.id });
+    }
+  })).pipe(child.stdin);
+
+  child.stdout.pipe(new LineTap(line => {
+    const message = parse(line);
+    if (!message) return;
+    if (!message.method) {
+      if (!initialized && initializeId !== undefined && message.id === initializeId && message.result) {
+        initialized = true;
+        broadcast({ kind: 'initialized' });
+      }
+      if (pendingAccess.delete(message.id) && message.result?.thread?.id) {
+        const threadId = message.result.thread.id;
+        const access = effectiveAccess(message.result);
+        updateThread(threadId, { access });
+        broadcast({ kind: 'access', threadId, access });
+      }
+      if (typeof message.id === 'string' && message.id.startsWith(idPrefix)) {
+        broadcast({ kind: 'response', message });
+        return false;
+      }
+      return;
+    }
+
+    const params = message.params ?? {};
+    if (message.id !== undefined) {
+      if (promptMethods.has(message.method) && params.threadId) {
+        prompts.set(promptKey(message.id), message);
+        broadcast({ kind: 'prompt', message });
+      }
+      return;
+    }
+    if (message.method === 'serverRequest/resolved') {
+      prompts.delete(promptKey(params.requestId));
+    }
+    if (message.method === 'thread/settings/updated' && params.threadId) {
+      updateThread(params.threadId, { access: effectiveAccess(params.threadSettings) });
+    }
+    if (message.method === 'turn/started' || message.method === 'turn/completed' || message.method === 'thread/status/changed') {
+      const previous = updateThread(params.threadId, {});
+      if (message.method === 'turn/started') previous.turnId = params.turn.id;
+      if (message.method === 'turn/completed') {
+        previous.turnId = null;
+        for (const [key, prompt] of prompts) {
+          if (prompt.params.threadId === params.threadId && prompt.params.turnId === params.turn.id) prompts.delete(key);
+        }
+      }
+      if (message.method === 'thread/status/changed') {
+        previous.status = params.status.type;
+        previous.activeFlags = params.status.activeFlags ?? [];
+      }
+      if (message.method === 'turn/completed') previous.activeFlags = [];
+    }
+    if (params.threadId && (
+      /^(turn\/(started|completed|plan\/updated)|thread\/(started|status\/changed|name\/updated|settings\/updated|archived|unarchived)|item\/(started|completed|agentMessage\/delta|plan\/delta)|serverRequest\/resolved)$/.test(message.method)
+    )) broadcast({ kind: 'event', message });
+    if (message.method === 'thread/started' && params.thread?.id) {
+      preferred = params.thread.id;
+      broadcast({ kind: 'desktopRequest', threadId: preferred });
+    }
+  })).pipe(process.stdout);
+  connect();
+}

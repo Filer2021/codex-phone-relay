@@ -1,0 +1,150 @@
+#!/usr/bin/env node
+const readline = require('node:readline');
+
+const threadId = '019abcde-1234-7654-8234-56789abcdef0';
+const second = '019abcde-1234-7654-8234-56789abcdef1';
+const preferredModel = 'fixture-sol';
+const thread = { model: preferredModel, modelProvider: 'fixture', reasoningEffort: 'medium', id: threadId, name: 'Check the relay', cwd: '/projects/demo', updatedAt: 1780000000, status: { type: 'idle' } };
+const older = { ...thread, id: second, name: 'Another chat', status: { type: 'idle' } };
+const threads = new Map([[threadId, thread], [second, older]]);
+const turns = new Map();
+let active;
+let requirements = null;
+let approvalId = 600;
+const approvalThreads = new Map();
+const emit = value => process.stdout.write(JSON.stringify(value) + '\n');
+const event = (method, params) => emit({ method, params: { threadId, ...params } });
+const list = [{ id: 'previous', status: 'completed', items: [
+  { id: 'previous-user', type: 'userMessage', content: [{ type: 'text', text: 'First message from the desktop' }] },
+  { id: 'previous-answer', type: 'agentMessage', text: 'First response.' },
+] }];
+
+readline.createInterface({ input: process.stdin }).on('line', line => {
+  const { id, method, result, params } = JSON.parse(line);
+  const respond = result => emit({ id, result });
+  if (method === 'initialize') respond({ userAgent: 'fixture' });
+  if (method === 'thread/list') {
+    respond({ data: [...threads.values()].filter(chat => !params.searchTerm || chat.name.includes(params.searchTerm)) });
+  }
+  if (method === 'configRequirements/read') respond({ requirements });
+  if (method === 'permissionProfile/list') {
+    respond({ data: [':read-only', ':workspace', ':danger-full-access'].map(id => ({ id, allowed: true })) });
+  }
+  if (method === 'fixture/requirements') {
+    requirements = params;
+    respond({});
+  }
+  if (method === 'config/read') respond({ config: { model: preferredModel, model_provider: 'fixture', model_reasoning_effort: 'medium' } });
+  if (method === 'model/list') {
+    const efforts = ids => ids.map(reasoningEffort => ({ reasoningEffort }));
+    respond({ data: [
+      { id: preferredModel, model: preferredModel, displayName: 'Fixture Sol', isDefault: true,
+        defaultReasoningEffort: 'medium', supportedReasoningEfforts: efforts(['low', 'medium', 'high', 'xhigh', 'max', 'ultra']) },
+      { id: 'fixture-mini', model: 'fixture-mini', displayName: 'Fixture Mini',
+        defaultReasoningEffort: 'low', supportedReasoningEfforts: efforts(['low']) },
+      { id: 'hidden', model: 'hidden', hidden: true },
+    ] });
+  }
+  if (method === 'thread/start') {
+    const id = '019abcde-1234-7654-8234-' + (567890000000 + threads.size);
+    const created = { ...thread, id, name: null, cwd: params.cwd, status: { type: 'idle' },
+      model: params.model ?? preferredModel, reasoningEffort: null };
+    threads.set(id, created);
+    created.access = params.permissions ?? ':read-only';
+    created.approval = params.approvalPolicy;
+    respond({ thread: created, activePermissionProfile: { id: created.access } });
+    emit({ method: 'thread/started', params: { thread: created } });
+  }
+  if (method === 'thread/read') respond({ thread: threads.get(params.threadId) });
+  if (method === 'thread/settings/update') {
+    const thread = threads.get(params.threadId);
+    thread.access = params.permissions;
+    thread.approval = params.approvalPolicy;
+    event('thread/settings/updated', { threadId: thread.id, threadSettings: { activePermissionProfile: { id: thread.access } } });
+    respond({});
+  }
+  if (method === 'fixture/readAccess') {
+    const thread = threads.get(params.threadId);
+    respond({ access: thread.access, approval: thread.approval });
+  }
+  if (method === 'thread/turns/list') {
+    const current = turns.get(params.threadId);
+    const history = params.threadId === threadId ? list : [];
+    respond({ data: current ? [current, ...history] : history });
+  }
+  if (method === 'turn/start' || method === 'fixture/start') {
+    const target = params?.threadId ?? threadId;
+    const chat = threads.get(target);
+    const text = params?.input?.[0].text;
+    if (text === 'Simulated admission failure') {
+      emit({ id, error: { code: -32600, message: 'Temporarily unable to start the turn.' } });
+      return;
+    }
+    if (params?.model) chat.model = params.model;
+    if (params?.effort) chat.reasoningEffort = params.effort;
+    if (target !== threadId) chat.name = text;
+    const turn = { id: 'turn-1', status: 'inProgress', items: [] };
+    if (target === threadId) active = turn;
+    turns.set(target, turn);
+    chat.status.type = 'active';
+    respond({ turn });
+    event('turn/started', { threadId: target, turn });
+    event('item/started', { threadId: target, turnId: turn.id, item: { id: 'working', type: 'agentMessage', text: '', phase: 'commentary' } });
+    event('item/agentMessage/delta', { threadId: target, turnId: turn.id, itemId: 'working', delta: 'Checking this project…' });
+  }
+  if (method === 'fixture/question') {
+    emit({ id: 410, method: 'item/tool/requestUserInput', params: { threadId, turnId: active.id,
+      questions: [{ id: 'color', question: 'Pick a color', options: [{ label: 'Green', description: 'Keep it green.' }], isOther: false }] } });
+    respond({});
+  }
+  if (method === 'fixture/approval') {
+    const target = params.threadId ?? threadId;
+    const requestId = ++approvalId;
+    const turnId = turns.get(target).id;
+    approvalThreads.set(requestId, { threadId: target, turnId });
+    emit({ id: requestId, method: 'item/commandExecution/requestApproval', params: {
+      threadId: target, turnId, itemId: 'command', command: 'git status --short', cwd: '/projects/demo',
+      availableDecisions: params.decisions, proposedExecpolicyAmendment: params.proposed,
+    } });
+    respond({ requestId });
+  }
+  if (!method && approvalThreads.has(id)) {
+    const details = approvalThreads.get(id);
+    approvalThreads.delete(id);
+    event('serverRequest/resolved', { ...details, requestId: id });
+    event('item/completed', { ...details, item: { id: 'decision-' + id, type: 'agentMessage', text: JSON.stringify(result.decision) } });
+  }
+  if (method === 'fixture/asyncQuestion') {
+    const item = { id: 'async-message', type: 'agentMessage', phase: 'commentary', text: 'One more question.',
+      questions: [{ title: 'How should I continue?', options: ['Finish', 'Wait'] }] };
+    active.items.push(item);
+    event('item/completed', { turnId: active.id, item });
+    respond({});
+  }
+  if (method === 'fixture/share') {
+    const items = [
+      { id: 'shared-files', type: 'agentMessage', text: params.text, phase: 'final_answer' },
+      { id: 'generated-preview', type: 'imageGeneration', status: 'completed', savedPath: params.image },
+    ];
+    for (const item of items) {
+      active.items.push(item);
+      event('item/completed', { turnId: active.id, item });
+    }
+    respond({});
+  }
+  if (method === 'fixture/activity') {
+    event('item/agentMessage/delta', { turnId: active.id, itemId: 'working', delta: params.delta });
+    respond({});
+  }
+  if (!method && id === 410) {
+    event('serverRequest/resolved', { requestId: id });
+    event('item/completed', { turnId: active.id, item: { id: 'reply', type: 'agentMessage', text: 'Selected ' + result.answers.color.answers[0] } });
+  }
+  if (method === 'turn/steer') {
+    if (params.expectedTurnId !== active.id) return emit({ id, error: { code: -32600, message: 'Turn changed.' } });
+    const item = { id: 'steer-' + active.items.length, type: 'userMessage', content: params.input };
+    active.items.push(item);
+    respond({ turnId: active.id });
+    event('item/completed', { turnId: active.id, item });
+  }
+});

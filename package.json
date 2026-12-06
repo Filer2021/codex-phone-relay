@@ -1,0 +1,53 @@
+{
+  "name": "codex-phone-relay",
+  "displayName": "Codex Phone Relay",
+  "description": "Follow and steer Codex on an always-on Linux PC from your phone over Wi-Fi or a home VPN.",
+  "version": "0.4.0",
+  "publisher": "filer2021",
+  "license": "MIT",
+  "repository": { "type": "git", "url": "https://github.com/Filer2021/codex-phone-relay.git" },
+  "homepage": "https://github.com/Filer2021/codex-phone-relay#readme",
+  "bugs": { "url": "https://github.com/Filer2021/codex-phone-relay/issues" },
+  "keywords": ["codex", "phone", "local-network", "vpn", "remote-access"],
+  "engines": { "vscode": "^1.95.0" },
+  "os": ["linux"],
+  "categories": ["AI", "Other"],
+  "main": "./src/extension.js",
+  "extensionKind": ["ui"],
+  "extensionDependencies": ["openai.chatgpt"],
+  "activationEvents": ["onStartupFinished"],
+  "capabilities": { "untrustedWorkspaces": { "supported": false }, "virtualWorkspaces": { "supported": false } },
+  "contributes": {
+    "commands": [
+      { "command": "codexPhone.setup", "title": "Codex Phone Relay: Set Up" },
+      { "command": "codexPhone.pair", "title": "Codex Phone Relay: Pair Phone" },
+      { "command": "codexPhone.rotateCode", "title": "Codex Phone Relay: Rotate Pairing Code" },
+      { "command": "codexPhone.stopHosting", "title": "Codex Phone Relay: Stop Hosting Here" },
+      { "command": "codexPhone.stop", "title": "Codex Phone Relay: Stop and Sign Out Phones" },
+      { "command": "codexPhone.unhook", "title": "Codex Phone Relay: Restore Original Codex Launcher" }
+    ],
+    "configuration": {
+      "title": "Codex Phone Relay",
+      "properties": {
+        "codexPhone.bindAddress": { "type": "string", "default": "127.0.0.1", "scope": "machine", "description": "A specific private IPv4 address on this computer, reachable from the phone. The default is this PC only." },
+        "codexPhone.port": { "type": "integer", "minimum": 1024, "maximum": 65535, "default": 43821, "scope": "machine", "description": "Local port for the phone page." },
+        "codexPhone.tlsCertificate": { "type": "string", "default": "", "scope": "machine", "description": "Optional path to a PEM certificate chain trusted by the phone." },
+        "codexPhone.tlsKey": { "type": "string", "default": "", "scope": "machine", "description": "Path to the private PEM key when a TLS certificate is configured." },
+        "codexPhone.defaultAccess": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "enum": ["", ":workspace", ":read-only", ":danger-full-access"],
+          "enumItemLabels": ["Codex default", "Ask for approval", "Read only", "Full access"],
+          "description": "Initial access selection for new chats created from the phone."
+        },
+        "codexPhone.autoStart": { "type": "boolean", "default": false, "scope": "machine", "description": "Start the phone page when the configured VS Code window opens." }
+      }
+    }
+  },
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "package": "vsce package --no-dependencies"
+  },
+  "devDependencies": { "@vscode/vsce": "4.1.1" }
+}
